@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from test_research import CFG, DAY, MARKET, REGIME, calendar, pick, prices
 
+from thesistally import market, steady_momentum
 from thesistally.dashboard import Dashboard
 from thesistally.journal import journal, process, record_action
 
@@ -116,3 +117,14 @@ def test_shadow_fills_at_gap_cap_and_keeps_tracking_after_original_miss(tmp_path
     assert book["history"][0]["total_pnl"] == 0
     assert len(book["trades"]) == 1 and len(book["comparisons"]) == 2
     assert not Dashboard(tmp_path).paper_fills(str(d))
+
+
+def test_terminal_rejects_monthly_journal_as_swing_database(tmp_path):
+    path = tmp_path / "frozen" / "journal.sqlite"
+    with closing(steady_momentum.open_journal(path)):
+        pass
+    before = path.read_bytes()
+    (tmp_path / "journal.sqlite").symlink_to(path)
+    with pytest.raises(market.MarketError, match="RADAR_DATA"):
+        Dashboard(tmp_path)
+    assert path.read_bytes() == before

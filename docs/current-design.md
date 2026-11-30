@@ -13,6 +13,7 @@ flowchart TB
     A --> D["Setup rules and portfolio allocation"]
     D --> J[("SQLite call and paper journal")]
     J --> T["Calls and Paper Trading tabs"]
+    M["A126 forward ledger at the official close"] --> T
     J --> W["Queued AI research"]
     F["Official filings and Indian macro data"] --> W
     W --> V["Stock rating and trade verdict"]
@@ -23,7 +24,7 @@ flowchart TB
 
 **A reading route.** Start with the four tabs and the exchange-day sequence. Follow one session through input verification, detection, allocation and paper execution. Then read how corporate actions, TradingAgents, storage and historical evaluation handle the cases that can change an outcome. The final walkthrough traces a real call and an on-demand stock report.
 
-**Current evidence.** The latest forward scan recorded 24 setups, allocated eight to the ₹10 lakh paper account and tracked 16 separately. All eight were awaiting entry at that close. The formal historical study qualified zero strategies. The product currently simulates executions. The terminal’s broker integration reads market data. [Project overview](../README.md) · [Saved formal study](../data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json)
+**November 20, 2026 swing scan.** The scan recorded 24 setups, allocated eight to the ₹10 lakh paper account and tracked 16 separately. All eight were awaiting entry at that close. The formal historical study qualified zero strategies. The product currently simulates executions. The terminal’s broker integration reads market data. [Project overview](../README.md) · [Saved formal study](../data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json)
 
 ## One terminal and two clocks
 
@@ -34,7 +35,7 @@ Launch `uv run radar` in the project directory. Typer starts the Textual interfa
 | 1 | Prices | NSE Official quotes every two minutes by default, or authenticated Kite quotes every five seconds. The grid shows the exchange time in IST and labels cached quotes and dated closing prices. |
 | 2 | Calls | A scan, fill, lifecycle event, research verdict or user annotation. Select Observations for forward calls, or choose a historical run. |
 | 3 | Reports | A completed backtest or ranker study writes a report. Open a row to inspect windows, portfolio outcomes and qualification. |
-| 4 | Paper Trading | A completed forward scan updates positions, cash and equity. Open a trade for its history, or a session for its executions. |
+| 4 | Paper Trading | The A126 service records monthly orders and daily closing valuations in its own ledger. The legacy swing section shows recorded and estimated P&L for the daily swing account. |
 
 ```mermaid
 sequenceDiagram
@@ -147,7 +148,7 @@ stateDiagram-v2
 
 ## Paper account and daily valuation
 
-The funded view in Paper Trading reads the funded portion of the forward Observations run. A single journal transaction records fills and marks as the session advances. Each fill carries a side, quantity, modeled price and delivery fees. The cost model includes transaction taxes, exchange and regulatory charges, buy-side stamp duty and a sell-side depository charge. Both the Calls tab and the Paper Trading tab therefore refer to the same call ID and the same executions. A user can mark a call Taken or Skipped without changing the automatic paper account.
+The legacy swing section in Paper Trading reads the funded portion of the forward Observations run. The A126 section reads its own closing ledger. A single journal transaction records fills and marks as the session advances. Each fill carries a side, quantity, modeled price and delivery fees. The cost model includes transaction taxes, exchange and regulatory charges, buy-side stamp duty and a sell-side depository charge. Both the Calls tab and the Paper Trading tab therefore refer to the same call ID and the same executions. A user can mark a call Taken or Skipped without changing the automatic paper account.
 
 Press **V** in Paper Trading to compare both entry rules for every new forward signal, including portfolio exclusions. The shadow skips raw opens strictly above signal close + 0.5 × signal ATR(14). An accepted opening fill sets the target to fill + 2 × (fill − original stop). Each leg retains its fills, events and realized net R. The funded balance uses the call’s saved revision. New r2 calls also check stop distance at the actual fill. Symbols still open in either leg continue to receive daily bars.
 

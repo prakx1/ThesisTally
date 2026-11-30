@@ -2,9 +2,10 @@
 
 `uv run radar` opens Prices, Calls, Reports and Paper Trading. The Calls view shows the original plan, lifecycle, feedback and available shadow AI verdicts. Reports includes the sealed walk-forward study and any completed ranking comparisons.
 
-Press **4** for the forward paper account. The daily scan automatically attempts the next-open entry for each allocated call and tracks partial sales, stops, costs and exits. The account uses the saved rule version for the life of each call and runs independently of Taken or Skipped feedback. Cash includes settled proceeds and dividends. Equity also includes held positions and outstanding corporate-action receivables. Press **Enter** on a trade for fills and daily position values, or on a date for that session’s executions. Older sessions without a recorded valuation display a dash when equity cannot be established.
+Press **4** for **Paper Trading**. The two accounts have separate balances and can show different dates.
 
-The Paper Trading tab estimates P&L on shares still held using the selected terminal price feed. Look for the source and exchange time beside each holding. When Radar cannot verify the security identity, a newer trading session and a matching previous close, it shows the recorded mark. Paper fills, costs and settled balances come from the daily journal.
+- **A126 monthly momentum.** The top section reads the latest official close from the forward paper ledger. It shows cash, holdings, pending orders, fills and cumulative P&L. An account still holding its full starting cash with zero fills has ₹0 P&L. A pending buy starts affecting the balance once it fills. The paper service processes completed sessions, so a simulated purchase at Tuesday’s open first appears when Tuesday’s final data is processed. [A126 service and full report](#frozen-a126-forward-paper-account)
+- **Legacy swing account.** The lower section tracks the original allocated calls. A missed entry has no fill or P&L. The selected terminal feed estimates P&L only on shares still held, using a verified security identity and a newer quote on the same price basis. The account keeps its dated mark when a usable quote is unavailable. Press **Enter** on a trade to inspect its fills, or on a date to see that session’s executions.
 
 ## When to expect new calls
 

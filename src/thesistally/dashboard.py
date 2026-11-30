@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pandas as pd
 
-from . import market, paper
+from . import a126_snapshot, market, paper
 from .journal import journal, metrics, read_call, record_action, run_report
 from .paper_quotes import quote_identities
 
@@ -98,6 +98,17 @@ class Dashboard:
         self.interval = 120 if self.quote_provider == "nse" else 5
         self.root = root.resolve()
         if (self.root / "journal.sqlite").is_file():
+            # The swing journal can need a schema migration. Check its identity
+            # read-only first, even if the filename is a link to another ledger.
+            with self.db() as db:
+                monthly = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='books'"
+                ).fetchone()
+                if monthly:
+                    raise market.MarketError(
+                        "RADAR_DATA points to a monthly paper journal. "
+                        "Open Radar with the data directory that contains forward/."
+                    )
             with closing(journal(self.root / "journal.sqlite")):
                 pass
         self._archive_lock = threading.Lock()
@@ -268,15 +279,15 @@ class Dashboard:
     def paper_account(self):
         with self.db() as db:
             if db is None:
-                return {"capital": None, "history": [], "trades": [], "comparisons": []}
-            db.execute("BEGIN")
-            account = paper.portfolio(db)
-            self._held_isins = frozenset(
-                t["isin"]
-                for t in account["trades"]
-                if t["status"] == "active" and t["remaining"] > 0
-            )
-            return account
+                account = {"capital": None, "history": [], "trades": [], "comparisons": []}
+            else:
+                db.execute("BEGIN")
+                account = paper.portfolio(db)
+        self._held_isins = frozenset(
+            t["isin"] for t in account["trades"] if t["status"] == "active" and t["remaining"] > 0
+        )
+        account["a126"] = a126_snapshot.snapshot(self.root)
+        return account
 
     def paper_trade(self, call_id, *, comparison=False):
         with self.db() as db:

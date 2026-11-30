@@ -42,7 +42,24 @@ def test_quote_poll_updates_paper_pnl_without_changing_the_close(tmp_path, monke
         "net": None,
         "pending_exit": None,
     }
-    book = {"capital": 1000, "history": [history], "trades": [trade], "comparisons": []}
+    book = {
+        "capital": 1000,
+        "history": [history],
+        "trades": [trade],
+        "comparisons": [],
+        "a126": {
+            "status": "available",
+            "day": "2026-11-19",
+            "equity": 999950,
+            "cash": 900000,
+            "invested": 99950,
+            "pnl": -50,
+            "positions": 1,
+            "pending_orders": 2,
+            "fills": 3,
+            "next_rank_date": "2026-11-30",
+        },
+    }
     monkeypatch.setattr(data, "paper_account", lambda: book)
     quote = {
         "timestamp": now.isoformat(),
@@ -55,12 +72,22 @@ def test_quote_poll_updates_paper_pnl_without_changing_the_close(tmp_path, monke
 
     async def interact():
         app = terminal.RadarTerminal(data)
-        async with app.run_test(size=(100, 27)) as pilot:
+        async with app.run_test(size=(80, 24)) as pilot:
             await app.workers.wait_for_complete()
             await pilot.press("4")
             trades = app.query_one("#paper-trades", DataTable)
             estimate = app.query_one("#paper-estimate", Static)
             balance = app.query_one("#paper-balance", Static)
+            forward = app.query_one("#a126-heading", Static)
+            summary = app.query_one("#a126-summary", Static)
+            assert "Official close 2026-11-19 · Marked P&L ₹-50.00" in str(forward.content)
+            assert "Equity ₹999,950.00 · Cash ₹900,000.00 · Invested ₹99,950.00" in str(
+                summary.content
+            )
+            assert "Positions 1 · Pending orders 2 · Fills 3" in str(summary.content)
+            assert "Next month-end rank 2026-11-30" in str(summary.content)
+            assert trades.region.height >= 2
+            assert app.query_one("#paper-history").region.height >= 2
             previous = app.query_one("#paper-history", DataTable).get_row(history["day"])
             assert trades.get_row("1")[5:7] == ["102.00", "20.00"]
             assert "Live" in trades.get_row("1")[7]
@@ -73,6 +100,7 @@ def test_quote_poll_updates_paper_pnl_without_changing_the_close(tmp_path, monke
             await app.workers.wait_for_complete()
             assert trades.get_row("1")[5:7] == ["105.00", "35.00"]
             assert "Equity ₹1,035.00" in str(estimate.content)
+            assert "Marked P&L ₹-50.00" in str(forward.content)
 
             feed["error"] = "Offline"
             app.poll_quotes()
@@ -110,5 +138,15 @@ def test_quote_poll_updates_paper_pnl_without_changing_the_close(tmp_path, monke
             assert "Recorded close 2026-11-20" in str(balance.content)
             assert trades.get_row("1")[6] == "21.00"
             assert trades.get_row("2")[6] == "—"
+
+            for status, message in (
+                ("awaiting", "Awaiting the first official close."),
+                ("unavailable", "The ledger could not be read."),
+                ("not_installed", "No A126 ledger is installed."),
+            ):
+                app.render_paper({**book, "a126": {"status": status, "message": message}})
+                assert str(forward.content) == "A126 monthly momentum"
+                assert str(summary.content) == message
+                assert "Recorded close 2026-11-20" in str(balance.content)
 
     asyncio.run(interact())

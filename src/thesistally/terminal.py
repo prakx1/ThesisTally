@@ -389,14 +389,21 @@ class RadarTerminal(App):
                 )
                 yield DataTable(id="reports-table", cursor_type="row", zebra_stripes=True)
             with TabPane("Paper Trading", id="paper-pane"):
-                yield Static("", id="paper-estimate", classes="kicker", markup=False)
                 yield Static(
-                    "Loading paper account…", id="paper-balance", classes="note", markup=False
+                    "A126 monthly momentum", id="a126-heading", classes="kicker", markup=False
                 )
+                yield Static(
+                    "Reading paper ledger…", id="a126-summary", classes="note", markup=False
+                )
+                yield Static("Legacy swing journal", classes="kicker")
+                yield Static(
+                    "Loading swing account…", id="paper-balance", classes="note", markup=False
+                )
+                yield Static("", id="paper-estimate", classes="note", markup=False)
                 yield Static("", id="paper-status", classes="note", markup=False)
                 yield DataTable(id="paper-trades", cursor_type="row", zebra_stripes=True)
                 yield DataTable(id="entry-comparison", cursor_type="row", zebra_stripes=True)
-                yield Static("Daily account history", classes="kicker")
+                yield Static("Swing account history", classes="kicker")
                 yield DataTable(id="paper-history", cursor_type="row", zebra_stripes=True)
         yield Static("", id="activity", markup=False)
         yield Footer()
@@ -619,6 +626,22 @@ class RadarTerminal(App):
 
     def render_paper(self, account):
         self.paper_data = account
+        forward = account.get("a126") or {}
+        title = "A126 monthly momentum"
+        if forward.get("status") == "available":
+            title += f" · Official close {forward['day']} · Marked P&L ₹{num(forward['pnl'])}"
+            detail = (
+                f"Equity ₹{num(forward['equity'])} · Cash ₹{num(forward['cash'])}"
+                f" · Invested ₹{num(forward['invested'])}\n"
+                f"Positions {forward['positions']} · Pending orders {forward['pending_orders']}"
+                f" · Fills {forward['fills']}"
+            )
+            if forward.get("next_rank_date"):
+                detail += f" · Next month-end rank {forward['next_rank_date']}"
+        else:
+            detail = forward.get("message") or "Paper ledger unavailable."
+        self.query_one("#a126-heading", Static).update(title)
+        self.query_one("#a126-summary", Static).update(detail)
         history, trades = account["history"], account["trades"]
         balance = self.query_one("#paper-balance", Static)
         if history:
@@ -628,7 +651,7 @@ class RadarTerminal(App):
                 f"Cash ₹{num(last['cash'])}   ·   Total P&L ₹{num(last['total_pnl'])}"
             )
         else:
-            balance.update("Awaiting the first completed observation scan")
+            balance.update("Swing P&L awaiting the first completed observation scan")
         pending = sum(t["status"] == "confirmed" for t in trades)
         held = sum(t["status"] == "active" for t in trades)
         self.query_one("#paper-status", Static).update(
