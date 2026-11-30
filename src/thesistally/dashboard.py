@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pandas as pd
 
-from . import a126_snapshot, market, paper
+from . import a126_snapshot, call_moves, market, paper
 from .journal import journal, metrics, read_call, record_action, run_report
 from .paper_quotes import quote_identities
 
@@ -116,6 +116,7 @@ class Dashboard:
         self._quote_owners = {}
         self._identity_changed_on = {}
         self._held_isins = frozenset()
+        self._call_isins = frozenset()
         self._archive_key = None
         self._archive = None
         self._quote_state = {
@@ -260,13 +261,13 @@ class Dashboard:
                         "run": run,
                     },
                 }
-            rows = db.execute(
-                """SELECT id,day,symbol,strategy,sector,status,entry,stop,target,size,
-                              allocation,outcome_r,net,action FROM calls WHERE run=? ORDER BY day DESC,id""",
-                (run,),
-            )
+            calls = call_moves.inputs(db, run, self.root)
+            if run == "observations":
+                self._call_isins = frozenset(
+                    c["move_mark"]["isin"] for c in calls if c["move_mark"]["observe"]
+                )
             return {
-                "calls": [dict(x) for x in rows],
+                "calls": calls,
                 "summary": run_report(db, run),
             }
 
@@ -435,7 +436,7 @@ class Dashboard:
                 )
 
         roster = {_quote_key(r): r for r in members}
-        held = self._held_isins
+        held = self._held_isins | self._call_isins
         verified = {_quote_key(r): r for r in current}
         if self.quote_provider == "nse" and (
             (members and not current) or held - {r["isin"] for r in current}

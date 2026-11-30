@@ -25,7 +25,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from . import a126_signals, kite_session, market
+from . import a126_signals, call_moves, kite_session, market
 from .a126_marks import a126_live_view
 from .dashboard import Dashboard
 from .paper_quotes import paper_live_view, quote_freshness
@@ -68,6 +68,17 @@ def price_for_display(symbol, member, archive, quote, final_at):
 
 def num(value, decimals=2):
     return "—" if value is None else f"{value:,.{decimals}f}"
+
+
+def signed_move(value, label=""):
+    if value is None:
+        return Text("—")
+    number = round(value, 2) or 0.0
+    style = "green" if number > 0 else "red" if number < 0 else ""
+    cell = Text(f"{number:+.2f}%" if number else "0.00%", style=style)
+    if label:
+        cell.append(f" {label}", style="dim")
+    return cell
 
 
 def pct(value):
@@ -189,7 +200,27 @@ def a126_holding_text(holding, mark, day, provider):
     return "\n".join(lines)
 
 
-def call_text(c, *, paper_mark=None, provider="kite"):
+def movement_text(move, provider):
+    basis = "paper fill" if move["basis"] == "Fill" else "planned entry"
+    if move["pct"] is None:
+        result = [f"Price move from {basis} unavailable."]
+    else:
+        source = paper_price_source(move, provider)
+        result = [
+            (
+                f"Price move from {basis} {signed_move(move['pct'])}"
+                f" · ₹{num(move['reference'])} to ₹{num(move['price'])} · {source}"
+            )
+        ]
+    if move["day_pct"] is not None:
+        source = paper_price_source(
+            {"source": move["day_source"], "as_of": move["day_as_of"]}, provider
+        )
+        result.append(f"Day move {signed_move(move['day_pct'])} from previous close · {source}")
+    return result
+
+
+def call_text(c, *, paper_mark=None, movement=None, provider="kite"):
     plan_target = c.get("planned_target", c["target"])
     plan_size = c.get("planned_size", c["size"])
     execution = []
@@ -209,6 +240,7 @@ def call_text(c, *, paper_mark=None, provider="kite"):
         "",
         f"Plan ₹{num(c['entry'])}   Stop ₹{num(c['stop'])}   Target ₹{num(plan_target)}   Shares {plan_size}",
         *execution,
+        *(movement_text(movement, provider) if movement else []),
         f"{profit}       Outcome {num(c['outcome_r'])} R       Held {c['age']} sessions",
         f"MAE {num(c['mae'])} R       MFE {num(c['mfe'])} R",
         "",
@@ -266,17 +298,44 @@ class Detail(ModalScreen):
         with Vertical():
             yield Static(self.heading, classes="kicker", markup=False)
             with VerticalScroll():
-                yield Static(self.body, markup=False)
+                yield Static(self.body, id="detail-body", markup=False)
             with Horizontal():
                 if self.feedback:
                     yield Button("Mark taken", id="taken")
                     yield Button("Mark skipped", id="skip")
                 yield Button("Close", id="close-detail")
 
+    def update_body(self, body):
+        if self.is_mounted and body != self.body:
+            self.body = body
+            self.query_one("#detail-body", Static).update(body)
+
     @on(Button.Pressed)
     def close_detail(self, event):
         decision = event.button.id
         self.dismiss(decision if decision in ("taken", "skip") else None)
+
+
+class MonthlySignals(Detail):
+    def __init__(self, book, quotes):
+        super().__init__("A126 monthly signals", a126_signals.detail(book, quotes))
+
+    def update_marks(self, book, quotes):
+        self.update_body(a126_signals.detail(book, quotes))
+
+
+class SwingCallDetail(Detail):
+    def __init__(self, call, movement, provider):
+        self.call_record = call
+        self.provider = provider
+        super().__init__(
+            f"Call {call['id']}",
+            call_text(call, movement=movement, provider=provider),
+            feedback=True,
+        )
+
+    def update_move(self, move):
+        self.update_body(call_text(self.call_record, movement=move, provider=self.provider))
 
 
 class KiteControls(Horizontal):
@@ -384,6 +443,8 @@ class RadarTerminal(App):
         self.quote_data = {"provider": dashboard.quote_provider}
         self.displayed_prices = {}
         self.stock_research_running = set()
+        self.call_rows = []
+        self.call_marks = {}
         self.run_name = "observations"
         self.run_options = []
         self.loading_local = self.loading_quotes = False
@@ -459,6 +520,8 @@ class RadarTerminal(App):
         )
         self.query_one("#calls-table", DataTable).add_columns(
             "Symbol",
+            "Move %",
+            "Day %",
             "Date",
             "Setup",
             "Book",
@@ -593,6 +656,8 @@ class RadarTerminal(App):
         finally:
             self.loading_quotes = False
         self.render_prices()
+        self.render_calls()
+        self.update_monthly_marks()
         if self.paper_data is not None:
             self.render_a126_estimate()
             self.render_paper_estimate()
@@ -644,27 +709,13 @@ class RadarTerminal(App):
                         f" · Net ₹{num(stats['net_inr'])} · Enter for detail"
                     )
                 self.query_one("#call-count", Static).update(count)
-                self.rows(
-                    "calls-table",
-                    [
-                        (
-                            str(c["id"]),
-                            [
-                                c["symbol"],
-                                c["day"],
-                                LABELS.get(c["strategy"], c["strategy"]),
-                                c["allocation"],
-                                c["status"],
-                                num(c["entry"]),
-                                num(c["stop"]),
-                                num(c["target"]),
-                                str(c["size"]),
-                                num(c["outcome_r"]),
-                            ],
-                        )
-                        for c in result["calls"]
-                    ],
-                )
+                self.call_rows = result["calls"]
+                detail = self.screen
+                if isinstance(detail, SwingCallDetail):
+                    detail.call_record = await asyncio.to_thread(
+                        self.data.call, detail.call_record["id"]
+                    )
+                self.render_calls()
             self.query_one("#report-count", Static).update(
                 f"{len(overview['reports'])} saved backtests · Enter to inspect folds and strategy results"
                 if overview["reports"]
@@ -693,6 +744,7 @@ class RadarTerminal(App):
                 a126_signals.status(account.get("a126"))
             )
             self.render_paper(account)
+            self.update_monthly_marks()
             self.render_prices()
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.notify(str(exc), severity="warning")
@@ -702,11 +754,48 @@ class RadarTerminal(App):
             if run != self.run_name:
                 self.poll_local()
 
+    def render_calls(self):
+        self.call_marks = call_moves.moves(self.call_rows, self.quote_data)
+        rows = []
+        for c in self.call_rows:
+            move = self.call_marks[c["id"]]
+            day_label = (
+                date.fromisoformat(move["day_as_of"]).strftime("%d %b")
+                if move["day_source"] == "EOD" and move["day_as_of"]
+                else ""
+            )
+            rows.append(
+                (
+                    str(c["id"]),
+                    [
+                        c["symbol"],
+                        signed_move(move["pct"], (move["basis"] or "").lower()),
+                        signed_move(move["day_pct"], day_label),
+                        c["day"],
+                        LABELS.get(c["strategy"], c["strategy"]),
+                        c["allocation"],
+                        c["status"],
+                        num(c["entry"]),
+                        num(c["stop"]),
+                        num(c["target"]),
+                        str(c["size"]),
+                        num(c["outcome_r"]),
+                    ],
+                )
+            )
+        self.rows("calls-table", rows)
+        if isinstance(self.screen, SwingCallDetail):
+            self.screen.update_move(self.call_marks.get(self.screen.call_record["id"]))
+
+    def update_monthly_marks(self):
+        if isinstance(self.screen, MonthlySignals):
+            self.screen.update_marks((self.paper_data or {}).get("a126"), self.quote_data)
+
     @on(Button.Pressed, "#monthly-signals")
     def action_monthly_signals(self):
         if self.query_one("#tabs", TabbedContent).active == "calls-pane":
             book = (self.paper_data or {}).get("a126")
-            self.push_screen(Detail("A126 monthly signals", a126_signals.detail(book)))
+            self.push_screen(MonthlySignals(book, self.quote_data))
 
     def render_paper(self, account):
         self.paper_data = account
@@ -1068,7 +1157,11 @@ class RadarTerminal(App):
                             self.notify(str(exc), severity="warning")
 
                 self.push_screen(
-                    Detail(f"Call {key}", call_text(self.data.call(call_id)), feedback=True),
+                    SwingCallDetail(
+                        self.data.call(call_id),
+                        self.call_marks.get(call_id),
+                        self.data.quote_provider,
+                    ),
                     feedback,
                 )
             elif event.data_table.id == "a126-holdings":

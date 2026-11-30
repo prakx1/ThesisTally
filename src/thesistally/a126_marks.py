@@ -6,15 +6,20 @@ from . import market
 from .paper_quotes import _newer_mark, quote_freshness
 
 
-def a126_live_view(book, quote_data, *, now=None):
-    """Reprice eligible shares from their official close, preserving all other book values."""
-    now = (now or datetime.now(market.IST)).astimezone(market.IST)
+def quotes_by_isin(quote_data):
     quotes = {}
     for quote in quote_data.get("quotes", {}).values():
         isin = quote.get("isin")
         if isin:
             # An ISIN identified under two quote keys has no unique tick for this holding.
             quotes[isin] = None if isin in quotes else quote
+    return quotes
+
+
+def a126_live_view(book, quote_data, *, now=None):
+    """Reprice eligible shares from their official close, preserving all other book values."""
+    now = (now or datetime.now(market.IST)).astimezone(market.IST)
+    quotes = quotes_by_isin(quote_data)
 
     positions = {}
     stamps = []

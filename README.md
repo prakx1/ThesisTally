@@ -71,7 +71,7 @@ In **Prices**, select a stock and press **Enter** to read its saved research. Pr
 
 **Where prices come from.** NSE Official supplies free quotes with a 1–3 minute delay. Radar checks every two minutes, or when you press **R**. For five-second polling with a Kite login, run `uv run radar --quote-provider kite`. The daily swing scan uses NSE’s closing files and Kite price history. [Price connections and setup](docs/operations.md#terminal-price-sources)
 
-Press **3** for Reports, select **Monthly momentum**, then press **Enter**. Saved reports also open offline. Press **2**, then **M** for A126’s monthly signals. Press **4** for filled positions, buy prices, last traded prices and P&L. [Reading paper P&L](docs/operations.md#running-thesistally-locally)
+Press **3** for Reports, select **Monthly momentum**, then press **Enter**. Saved reports also open offline. Press **2** for signed price moves on swing calls, then **M** for A126’s monthly signals and stock price changes. Press **4** for filled positions, buy prices, last traded prices and P&L. [Reading paper P&L](docs/operations.md#running-thesistally-locally)
 
 ![The Reports tab with the monthly momentum study selected.](docs/figures/terminal-reports.png)
 
