@@ -53,23 +53,41 @@ def test_installed_book_advances_independently_of_swing_journal(tmp_path):
             "invested": 0,
             "pnl": 0,
             "positions": 0,
+            "holdings": [],
             "pending_orders": 0,
+            "latest_plan": None,
             "fills": 0,
             "next_rank_date": "2026-11-30",
         }
         advance(db, run, "2026-11-30", "2026-11-27", rank, True, quote, rules, {})
         pending = dashboard.paper_account()["a126"]
         assert (pending["pending_orders"], pending["fills"]) == (1, 0)
+        assert pending["holdings"] == []
         assert pending["next_rank_date"] == "2026-12-31"
         advance(db, run, "2026-12-01", "2026-11-30", rank.iloc[:0], True, quote, rules, {})
         holding = dashboard.paper_account()["a126"]
         assert (holding["positions"], holding["pending_orders"], holding["fills"]) == (1, 1, 1)
+        (row,) = holding["holdings"]
+        (fill,) = row["fills"]
+        assert fill["day"] == row["buy_day"] == "2026-12-01"
+        assert fill["signal"] == "2026-11-30" and fill["side"] == "buy"
+        assert row["buy_price"] == fill["price"] == pytest.approx(100.05)
+        assert row["avg_cost"] == pytest.approx(fill["price"] + fill["fee"] / fill["qty"])
+        assert row["cost_basis"] == pytest.approx(fill["price"] * fill["qty"] + fill["fee"])
+        assert (row["isin"], row["symbol"], row["locked_qty"], row["frozen"]) == (
+            "A",
+            "A",
+            0,
+            False,
+        )
+        assert row["qty"] == fill["qty"] and row["close"] == 106
         assert holding["invested"] > 0
         assert holding["pnl"] == pytest.approx(holding["equity"] - 50_000)
         advance(db, run, "2026-12-02", "2026-12-01", None, True, quote, rules, {})
     before = (journal.stat().st_mtime_ns, journal.read_bytes(), set(journal.parent.iterdir()))
     closed = dashboard.paper_account()["a126"]
     assert (closed["positions"], closed["pending_orders"], closed["fills"]) == (0, 0, 2)
+    assert closed["holdings"] == []
     assert closed["pnl"] < 0 and closed["equity"] == closed["cash"]
     assert before == (
         journal.stat().st_mtime_ns,

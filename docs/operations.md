@@ -1,17 +1,17 @@
 # Running ThesisTally locally
 
-`uv run radar` opens Prices, Calls, Reports and Paper Trading. The Calls view shows the original plan, lifecycle, feedback and available shadow AI verdicts. Reports includes the sealed walk-forward study and any completed ranking comparisons.
+`uv run radar` opens Prices, Calls, Reports and Paper Trading. Calls shows A126’s latest monthly decision and the legacy swing journal. Reports includes the sealed walk-forward study and any completed ranking comparisons.
 
 Press **4** for **Paper Trading**. The two accounts have separate balances and can show different dates.
 
-- **A126 monthly momentum.** The top section reads the latest official close from the forward paper ledger. It shows cash, holdings, pending orders, fills and cumulative P&L. An account still holding its full starting cash with zero fills has ₹0 P&L. A pending buy starts affecting the balance once it fills. The paper service processes completed sessions, so a simulated purchase at Tuesday’s open first appears when Tuesday’s final data is processed. [A126 service and full report](#frozen-a126-forward-paper-account)
-- **Legacy swing account.** The lower section tracks the original allocated calls. A missed entry has no fill or P&L. The selected terminal feed estimates P&L only on shares still held, using a verified security identity and a newer quote on the same price basis. The account keeps its dated mark when a usable quote is unavailable. Press **Enter** on a trade to inspect its fills, or on a date to see that session’s executions.
+- **A126 holdings** opens first. Each row shows delivered shares, latest buy fill price, average cost including buy fees, last traded price (LTP) and unrealized P&L. Press **Enter** for fill dates, quantities, fees and the price used for valuation. If Radar cannot match a newer quote to the holding, LTP shows a dash and P&L uses the dated official mark. Indicative total P&L updates as quotes arrive. Official equity updates after a completed session. [A126 service and full report](#frozen-a126-forward-paper-account)
+- Press **L** for **Legacy swing**. This account tracks the original allocated calls. A missed entry has no fill or P&L. Press **Enter** on a trade to inspect its fills, or on a date for that session’s executions.
 
 ## When to expect new calls
 
-The **Calls** tab keeps the daily swing journal. Trend pullback, volatility breakout and 52-week-high momentum were retired after the baseline study. A completed scan can still detect those patterns and update earlier paper calls while issuing zero new calls. Check the scan date first. A missing session and a completed session with zero calls mean different things. [Retirement decision](../src/thesistally/revisions/retirements.json)
+Press **2**, then **M** for **A126 monthly signals**. A126 ranks stocks at the last trading close of each month. The view shows the rank date, whether the allocation gate allowed purchases, planned entries, rebalances and exits. A target value is the planned holding value. The paper engine attempts the trade at the next session’s open and records the outcome when it processes that session’s final data. A missed entry carries the recorded reason. A month can produce zero buys. [Frozen portfolio](#frozen-a126-forward-paper-account)
 
-The active A126 paper portfolio ranks stocks at the last trading close of each month. Eligible purchases are simulated at the next session’s open if the allocation gate permits them. A126 has its own ledger. Run `uv run radar report --since-freeze` to see its progress. [Frozen portfolio](#frozen-a126-forward-paper-account)
+The daily table below the monthly signals contains the legacy swing calls. Trend pullback, volatility breakout and 52-week-high momentum were retired. The last scan date tells you how far that journal has advanced. A completed scan can still detect those patterns and update earlier calls while issuing zero new calls. [Retirement decision](../src/thesistally/revisions/retirements.json)
 
 ## Terminal price sources
 
@@ -19,7 +19,7 @@ The active A126 paper portfolio ranks stocks at the last trading close of each m
 | --- | --- | --- |
 | Watch prices and estimated paper P&L | NSE Official cash-market feed. Radar polls every two minutes. NSE publishes quotes with a 1–3 minute delay. | Run `uv run --frozen radar`. No account or API key. |
 | Watch the same screen with faster updates | Zerodha Kite Connect. Radar requests quotes every five seconds. | Run `uv run --frozen radar --quote-provider kite` with a Kite Connect session that has market-data access. [Login and status](#kite-login-and-status) |
-| Generate daily swing calls and settle paper trades | NSE’s final equity price file (the *bhavcopy*) and index closing file. Kite supplies historical daily prices for indicators and a price cross-check. | NSE archives are public. Collecting a new swing session also requires Kite historical-data access. Verified sessions can be read offline. |
+| Scan daily swing patterns and settle legacy paper trades | NSE’s final equity price file (the *bhavcopy*) and index closing file. Kite supplies historical daily prices for indicators and a price cross-check. | NSE archives are public. Collecting a new swing session also requires Kite historical-data access. Verified sessions can be read offline. |
 
 **Reading the Prices tab.** Check the exchange time in IST beside the stock. Press **R** to request the latest available snapshot. The two-minute timer keeps requests across the full index manageable. Polling faster can display a newly published quote sooner, but calls and paper fills follow the completed daily session. During an outage, Radar labels cached quotes and shows a verified closing price when available. To keep Kite as your terminal preference, set `export RADAR_QUOTE_PROVIDER=kite`. Run `unset RADAR_QUOTE_PROVIDER` to restore the NSE default.
 

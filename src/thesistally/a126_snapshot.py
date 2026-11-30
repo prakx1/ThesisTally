@@ -10,7 +10,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import frozen_forward
+from . import a126_signals, frozen_forward
 from .steady_momentum import Account
 from .trading_calendar import schedule
 
@@ -25,7 +25,9 @@ def _empty(status, message):
         "invested": None,
         "pnl": None,
         "positions": None,
+        "holdings": None,
         "pending_orders": None,
+        "latest_plan": None,
         "fills": None,
         "next_rank_date": None,
     }
@@ -72,6 +74,50 @@ def _state(raw):
     return Account.restore(raw)
 
 
+def _holdings(db, run, account, as_of):
+    rows = []
+    locked = {b["isin"] for b in account.bonuses if b["whole"] and not b["delivered"]}
+    for isin in sorted(account.positions.keys() | locked):
+        pos = account.positions.get(isin)
+        fills = []
+        if pos:
+            # Only executions since the last close without this ISIN can belong to
+            # these shares. A delivery can start a position without a buy fill.
+            fills = [
+                dict(fill)
+                for fill in db.execute(
+                    """SELECT day, signal, side, qty, price, fee, reason FROM fills
+                       WHERE run=:run AND isin=:isin AND day<=:as_of
+                         AND day > coalesce((
+                             SELECT day FROM sessions WHERE run=:run AND day<=:as_of
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM json_each(state, '$.positions') WHERE key=:isin
+                               )
+                             ORDER BY day DESC LIMIT 1
+                         ), '')
+                       ORDER BY day DESC, id DESC""",
+                    {"run": run, "isin": isin, "as_of": as_of},
+                )
+            ]
+        buy = next((f for f in fills if f["side"] == "buy"), None)
+        rows.append(
+            {
+                "isin": isin,
+                "symbol": pos.symbol if pos else None,
+                "qty": pos.qty if pos else 0,
+                "locked_qty": account.locked(isin),
+                "close": pos.mark if pos else None,
+                "cost_basis": pos.basis if pos else None,
+                "avg_cost": pos.basis / pos.qty if pos and pos.qty else None,
+                "buy_price": buy["price"] if buy else None,
+                "buy_day": buy["day"] if buy else None,
+                "fills": fills,
+                "frozen": not pos or bool(pos.scheme),
+            }
+        )
+    return rows
+
+
 def _read_close(journal, cfg):
     run = frozen_forward.RUN
     with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
@@ -103,8 +149,10 @@ def _read_close(journal, cfg):
         fills = db.execute(
             "SELECT count(*) FROM fills WHERE run=? AND day<=?", (run, as_of)
         ).fetchone()[0]
+        account = _state(mark["state"]) if mark else initial
+        plan = a126_signals.latest_plan(db, run, account, journal.parent, cfg["freeze_date"], as_of)
+        holdings = _holdings(db, run, account, as_of)
 
-    account = _state(mark["state"]) if mark else initial
     cash, equity, invested = (
         (mark["cash"], mark["equity"], mark["invested"])
         if mark
@@ -122,7 +170,9 @@ def _read_close(journal, cfg):
         "invested": invested,
         "pnl": pnl,
         "positions": len(account.slots),
+        "holdings": holdings,
         "pending_orders": len(account.orders),
+        "latest_plan": plan,
         "fills": fills,
     }
 

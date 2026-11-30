@@ -283,10 +283,15 @@ class Dashboard:
             else:
                 db.execute("BEGIN")
                 account = paper.portfolio(db)
-        self._held_isins = frozenset(
+        account["a126"] = a126_snapshot.snapshot(self.root)
+        swing_isins = (
             t["isin"] for t in account["trades"] if t["status"] == "active" and t["remaining"] > 0
         )
-        account["a126"] = a126_snapshot.snapshot(self.root)
+        self._held_isins = frozenset(swing_isins).union(
+            h["isin"]
+            for h in account["a126"].get("holdings") or []
+            if h["qty"] > 0 and not h["frozen"]
+        )
         return account
 
     def paper_trade(self, call_id, *, comparison=False):

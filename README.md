@@ -2,9 +2,9 @@
 
 ThesisTally tests trading ideas on the Nifty 200 stocks that belonged to the index at the time. Its local terminal tracks paper trades after costs. **Paper trading only. No broker orders. No investment advice.**
 
-[![Terminal tour showing delayed NSE prices, how to read and refresh a stock report, a sample call, a saved momentum study, the A126 paper account and swing P&L.](docs/figures/terminal-tour.gif)](docs/figures/terminal-tour.gif)
+[![Terminal tour showing delayed NSE prices, how to read and refresh a stock report, monthly signals, a saved momentum study and changing P&L on a filled paper holding.](docs/figures/terminal-tour.gif)](docs/figures/terminal-tour.gif)
 
-The tour uses example quotes, research and paper accounts. Paper Trading shows A126’s recorded close and a separate swing estimate. Reports shows the published momentum study. [View a still screenshot](docs/figures/terminal-prices.png)
+The tour uses example quotes, research and paper accounts. Watch a simulated monthly buy fill and its P&L move with delayed quotes. Reports shows the published momentum study. [View a still screenshot](docs/figures/terminal-prices.png)
 
 [Quick start](#quick-start) · [Price connections](docs/operations.md#terminal-price-sources) · [Architecture](#architecture) · [Full research diary](docs/RESEARCH_SUMMARY.md)
 
@@ -71,7 +71,7 @@ In **Prices**, select a stock and press **Enter** to read its saved research. Pr
 
 **Where prices come from.** NSE Official supplies free quotes with a 1–3 minute delay. Radar checks every two minutes, or when you press **R**. For five-second polling with a Kite login, run `uv run radar --quote-provider kite`. The daily swing scan uses NSE’s closing files and Kite price history. [Price connections and setup](docs/operations.md#terminal-price-sources)
 
-Press **3** for Reports, select **Monthly momentum**, then press **Enter**. Saved reports also open offline. Press **4** for Paper Trading to see A126’s latest closing balance and pending orders above the legacy swing account. [Reading paper P&L](docs/operations.md#running-thesistally-locally)
+Press **3** for Reports, select **Monthly momentum**, then press **Enter**. Saved reports also open offline. Press **2**, then **M** for A126’s monthly signals. Press **4** for filled positions, buy prices, last traded prices and P&L. [Reading paper P&L](docs/operations.md#running-thesistally-locally)
 
 ![The Reports tab with the monthly momentum study selected.](docs/figures/terminal-reports.png)
 

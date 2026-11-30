@@ -78,6 +78,19 @@ def test_terminal_navigation_when_feed_offline(tmp_path, monkeypatch):
             entry,stop,target,size,allocation,status) VALUES('observations','2026-11-20','INFY',
             'INE123','IT','trend_pullback','r1','{}','{}',100,90,120,1,'portfolio','confirmed')""")
         db.execute("INSERT INTO scans VALUES('observations','2026-11-20','{}',1)")
+        db.execute(
+            "INSERT INTO scans VALUES('observations','2026-11-26',?,0)",
+            (
+                json.dumps(
+                    {
+                        "detector_funnel": {
+                            "trend_pullback": {"detected": 12},
+                            "vcp_breakout": {"detected": 1},
+                        }
+                    }
+                ),
+            ),
+        )
     monkeypatch.setattr(
         data,
         "quotes",
@@ -106,7 +119,17 @@ def test_terminal_navigation_when_feed_offline(tmp_path, monkeypatch):
             await pilot.press("slash", "i", "n", "f", "y", "enter")
             table = app.query_one("#prices-table", DataTable)
             assert table.row_count == 1 and "EOD" in table.get_row("INFY")[-1]
-            await pilot.press("2", "enter")
+            await pilot.press("2")
+            assert "13 patterns detected · 0 calls issued" in str(
+                app.query_one("#call-count", Static).content
+            )
+            await pilot.press("m")
+            assert isinstance(app.screen, Detail) and app.screen.heading == "A126 monthly signals"
+            assert "No A126 paper ledger" in app.screen.body
+            await pilot.press("escape")
+            await pilot.click("#monthly-signals")
+            assert isinstance(app.screen, Detail) and "Eligible orders" in app.screen.body
+            await pilot.press("escape", "2", "enter")
             assert isinstance(app.screen, Detail) and "INFY" in app.screen.body
             await pilot.click("#skip")
             await pilot.pause()
@@ -117,6 +140,9 @@ def test_terminal_navigation_when_feed_offline(tmp_path, monkeypatch):
             assert app.query_one("#tabs", TabbedContent).active == "reports-pane"
             await pilot.press("4")
             assert app.query_one("#tabs", TabbedContent).active == "paper-pane"
+            assert app.query_one("#paper-books", TabbedContent).active == "a126-book"
+            assert "No A126 paper ledger" in str(app.query_one("#a126-summary", Static).content)
+            await pilot.press("l")
             trades = app.query_one("#paper-trades", DataTable)
             assert trades.get_row("1")[1:5] == ["INFY", "Awaiting entry", "1", "0"]
             await pilot.press("enter")
@@ -175,7 +201,9 @@ def test_kite_login_and_status_in_the_terminal(tmp_path, monkeypatch):
             assert "Login required" in str(status.content) and "IST" in str(status.content)
             assert login_button.display and not status.has_class("connected")
 
-            await pilot.click("#kite-login")
+            # The status worker has finished. Let Textual lay out the newly visible button.
+            await pilot.pause()
+            assert await pilot.click("#kite-login")
             await app.workers.wait_for_complete()
             assert opened == [True] and notices == ["Complete sign-in in the browser."]
             assert "Login required" in str(status.content)

@@ -24,7 +24,7 @@ flowchart TB
 
 **A reading route.** Start with the four tabs and the exchange-day sequence. Follow one session through input verification, detection, allocation and paper execution. Then read how corporate actions, TradingAgents, storage and historical evaluation handle the cases that can change an outcome. The final walkthrough traces a real call and an on-demand stock report.
 
-**November 20, 2026 swing scan.** The scan recorded 24 setups, allocated eight to the ₹10 lakh paper account and tracked 16 separately. All eight were awaiting entry at that close. The formal historical study qualified zero strategies. The product currently simulates executions. The terminal’s broker integration reads market data. [Project overview](../README.md) · [Saved formal study](../data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json)
+**November 20, 2026 swing scan.** The scan recorded 24 setups, allocated eight to the ₹10 lakh paper account and tracked 16 separately. All eight were awaiting entry at that close. The formal historical study qualified zero strategies. The product currently simulates executions. The terminal’s broker integration reads market data. [Project overview](../README.md) · Saved formal study (local file `data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json`)
 
 ## One terminal and two clocks
 
@@ -33,9 +33,9 @@ Launch `uv run radar` in the project directory. Typer starts the Textual interfa
 | Key | View | What changes it |
 | --- | --- | --- |
 | 1 | Prices | NSE Official quotes every two minutes by default, or authenticated Kite quotes every five seconds. The grid shows the exchange time in IST and labels cached quotes and dated closing prices. |
-| 2 | Calls | A scan, fill, lifecycle event, research verdict or user annotation. Select Observations for forward calls, or choose a historical run. |
+| 2 | Calls | Press M to see the frozen A126 monthly decision and execution outcomes. The daily table shows the legacy swing journal for Observations or a historical run. |
 | 3 | Reports | A completed backtest or ranker study writes a report. Open a row to inspect windows, portfolio outcomes and qualification. |
-| 4 | Paper Trading | The A126 service records monthly orders and daily closing valuations in its own ledger. The legacy swing section shows recorded and estimated P&L for the daily swing account. |
+| 4 | Paper Trading | A126 holdings show buy fills, quantities, dated quotes and marked P&L. Press L for the separate legacy swing account. |
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +75,7 @@ flowchart TB
 | Daily bars | The forward collector uses Kite history to warm up indicators, then replaces the completed session’s prices and volume with the NSE final. Historical replay builds point-in-time adjusted bars from the exchange archive and checks available Kite history separately. |
 | Exchange controls | Surveillance, price bands, known results dates and corporate actions affect eligibility or execution. A data quarantine or unknown surveillance status can send a setup to shadow. An unavailable opening band prevents an assumed entry. |
 
-**Why reconciliation matters.** On 20 November, the snapshot records differences between 190 latest Kite equity closes and the exchange final. All 200 final equity closes reconciled. The membership audit records 3,190 verified sessions from January 2014 through November 2026 and an empty membership-gap register for that interval. Some historical surveillance and price-band coverage still has gaps. [Session manifest](../data/sessions/2026-11-20/manifest.json) · [Membership audit](../data/universes/membership-gaps.json) · [Historical data design](historical-research.md)
+**Why reconciliation matters.** On 20 November, the snapshot records differences between 190 latest Kite equity closes and the exchange final. All 200 final equity closes reconciled. The membership audit records 3,190 verified sessions from January 2014 through November 2026 and an empty membership-gap register for that interval. Some historical surveillance and price-band coverage still has gaps. Session manifest (local file `data/sessions/2026-11-20/manifest.json`) · Membership audit (local file `data/universes/membership-gaps.json`) · [Historical data design](historical-research.md)
 
 ## Signal generation at the close
 
@@ -148,7 +148,7 @@ stateDiagram-v2
 
 ## Paper account and daily valuation
 
-The legacy swing section in Paper Trading reads the funded portion of the forward Observations run. The A126 section reads its own closing ledger. A single journal transaction records fills and marks as the session advances. Each fill carries a side, quantity, modeled price and delivery fees. The cost model includes transaction taxes, exchange and regulatory charges, buy-side stamp duty and a sell-side depository charge. Both the Calls tab and the Paper Trading tab therefore refer to the same call ID and the same executions. A user can mark a call Taken or Skipped without changing the automatic paper account.
+The legacy swing section in Paper Trading reads the funded portion of the forward Observations run. The A126 section reads its own closing ledger. A single journal transaction records fills and marks as the session advances. Each fill carries a side, quantity, modeled price and delivery fees. The cost model includes transaction taxes, exchange and regulatory charges, buy-side stamp duty and a sell-side depository charge. For swing trades, both tabs refer to the same call ID. Monthly signals and holdings use the separate A126 ledger. A user can mark a call Taken or Skipped without changing the automatic paper account.
 
 Press **V** in Paper Trading to compare both entry rules for every new forward signal, including portfolio exclusions. The shadow skips raw opens strictly above signal close + 0.5 × signal ATR(14). An accepted opening fill sets the target to fill + 2 × (fill − original stop). Each leg retains its fills, events and realized net R. The funded balance uses the call’s saved revision. New r2 calls also check stop distance at the actual fill. Symbols still open in either leg continue to receive daily bars.
 
@@ -260,7 +260,7 @@ flowchart TB
 
 **Measured result.** The holdout closed 74 simulated portfolio trades, with −0.270R mean, 0.56 profit factor and approximately ₹69,427 realised net loss. No strategy qualified. The original 35-session diagnostic had only five closed holdout trades and +0.134R mean. Both historical results remain available for comparison with their original rule revisions.
 
-**Ranking experiment.** LightGBM uses detection-time features and a label indicating whether the call reached 2R of favourable excursion. A 20-session training gap limits overlap. Only one window had enough resolved examples. Relative strength closed nine trades at −0.140R mean and the model closed ten at −0.618R. Activation requires at least two comparable windows, 100 closed trades per arm and positive improvement. Relative strength remains active. [Evaluation code](../src/thesistally/evaluation.py) · [Sealed study](../data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json) · [Ranker comparison](../data/rankers/5ae687f2d13cc38ffd12.json)
+**Ranking experiment.** LightGBM uses detection-time features and a label indicating whether the call reached 2R of favourable excursion. A 20-session training gap limits overlap. Only one window had enough resolved examples. Relative strength closed nine trades at −0.140R mean and the model closed ten at −0.618R. Activation requires at least two comparable windows, 100 closed trades per arm and positive improvement. Relative strength remains active. [Evaluation code](../src/thesistally/evaluation.py) · Sealed study (local file `data/backtests/research-4-c8007c0a59b4-dfcd44efeff588fa1ee2.json`) · Ranker comparison (local file `data/rankers/5ae687f2d13cc38ffd12.json`)
 
 ## Operations, failures and recovery
 
@@ -330,7 +330,7 @@ flowchart TB
 
 **COFORGE.** The signal-day close was ₹2,086.70 and the pattern stop was ₹2,011.20. Planned risk was ₹75.50 per share. Twice that risk gave a target of ₹2,237.70. The model sized 66 shares, representing ₹4,983 of planned risk before execution. A reservation preserved portfolio capacity while cash remained unspent. The Calls tab shows the evidence and the linked Hold rating. The Paper Trading tab shows the same call awaiting entry.
 
-**State Bank of India.** SBI generated zero rule-based setups that day. Its on-demand report reviewed 38 exchange filing records. It weighed 14.69% growth in net interest income against a roughly 1.4% decline in operating profit after adjusting both quarters for stake-sale gains. The stock rating was Hold at 3/5 confidence. The trade-risk reviewer returned Downgrade at 4/5 and identified missing entry, stop and size. The account had no SBI order to execute. The checked human-readable report also corrected a purchase price that the automated extractor missed in a scanned annexure. [SBI research and correction](../data/research/SBIN/SBIN-2026-11-20.md)
+**State Bank of India.** SBI generated zero rule-based setups that day. Its on-demand report reviewed 38 exchange filing records. It weighed 14.69% growth in net interest income against a roughly 1.4% decline in operating profit after adjusting both quarters for stake-sale gains. The stock rating was Hold at 3/5 confidence. The trade-risk reviewer returned Downgrade at 4/5 and identified missing entry, stop and size. The account had no SBI order to execute. The checked human-readable report also corrected a purchase price that the automated extractor missed in a scanned annexure. SBI research and correction (local file `data/research/SBIN/SBIN-2026-11-20.md`)
 
 | To inspect locally | Action |
 | --- | --- |

@@ -4,7 +4,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from thesistally import market, nse_quotes
+from thesistally import a126_snapshot, market, nse_quotes
 from thesistally.cli import app
 from thesistally.dashboard import Dashboard
 
@@ -19,7 +19,15 @@ def test_default_quote_source_bootstraps_without_kite_and_checks_holding_identit
     monkeypatch.delenv("RADAR_QUOTE_PROVIDER", raising=False)
     dash = Dashboard(tmp_path)
     assert (dash.quote_provider, dash.interval) == ("nse", 120)
-    dash._held_isins = {"INSBIN000001", "INOTHER00001"}
+    holdings = [
+        {"isin": "INSBIN000001", "qty": 1, "frozen": False},
+        {"isin": "INOTHER00001", "qty": 4, "frozen": False},
+        {"isin": "INLOCKED0001", "qty": 0, "frozen": True},
+        {"isin": "INFROZEN0001", "qty": 3, "frozen": True},
+    ]
+    monkeypatch.setattr(a126_snapshot, "snapshot", lambda root: {"holdings": holdings})
+    dash.paper_account()
+    assert dash._held_isins == {"INSBIN000001", "INOTHER00001"}
     rosters = []
 
     def roster(*, all_equities=False):
@@ -48,6 +56,9 @@ def test_default_quote_source_bootstraps_without_kite_and_checks_holding_identit
     assert state["quotes"]["SBIN"]["isin"] == "INSBIN000001"
     assert "OTHER-BE" not in state["quotes"]
     assert rosters == [False, True]
+    holdings.clear()
+    dash.paper_account()
+    assert not dash._held_isins
 
 
 def test_refresh_tracks_missing_quotes_and_outages(tmp_path, monkeypatch):

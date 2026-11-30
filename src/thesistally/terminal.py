@@ -25,7 +25,8 @@ from textual.widgets import (
     TabPane,
 )
 
-from . import kite_session, market
+from . import a126_signals, kite_session, market
+from .a126_marks import a126_live_view
 from .dashboard import Dashboard
 from .paper_quotes import paper_live_view, quote_freshness
 from .stock_screen import StockReportScreen
@@ -36,6 +37,7 @@ LABELS = {
     "vcp_breakout": "VCP breakout",
 }
 QUOTE_FEEDS = {"nse": "NSE Official", "kite": "Kite"}
+EXCHANGE_MARKS = {"Live", "Delayed", "Last quote"}
 
 
 def feed_label(provider):
@@ -152,9 +154,39 @@ def report_text(report):
 
 def paper_price_source(mark, provider):
     source, as_of = mark["source"], mark["as_of"]
-    if as_of and source in ("Live", "Delayed", "Last quote"):
+    if as_of and source in EXCHANGE_MARKS:
         return f"{source} · {QUOTE_FEEDS[provider]} · {stamp(as_of)} IST"
     return f"{source} {as_of}" if as_of else source
+
+
+def a126_holding_text(holding, mark, day, provider):
+    buy = (
+        f"Latest buy fill ₹{num(holding['buy_price'])} · {holding['buy_day']}"
+        if holding["buy_price"] is not None
+        else "No buy fill recorded for these shares."
+    )
+    lines = [
+        f"{holding['symbol']} · {holding['isin']} · {holding['qty']} shares held",
+        buy,
+        f"Average cost ₹{num(holding['avg_cost'])} · Remaining cost basis ₹{num(holding['cost_basis'])}",
+        f"Official mark ₹{num(holding['close'])} · {day}",
+    ]
+    if holding["locked_qty"]:
+        lines.append(f"{holding['locked_qty']} additional shares awaiting delivery")
+    if mark["source"] in EXCHANGE_MARKS:
+        lines.append(f"LTP ₹{num(mark['price'])} · {paper_price_source(mark, provider)}")
+    else:
+        lines.append("LTP unavailable")
+    lines.append(f"Unrealized P&L ₹{num(mark['pnl'])} · {mark['source']} mark")
+    lines.extend(["", "Recorded fills for this holding"])
+    for fill in holding["fills"]:
+        lines.append(
+            f"{fill['day']}   {fill['side'].title()} {fill['qty']} at ₹{num(fill['price'])}"
+            f"   Fees ₹{num(fill['fee'])}"
+        )
+    if not holding["fills"]:
+        lines.append("No fills recorded for this holding.")
+    return "\n".join(lines)
 
 
 def call_text(c, *, paper_mark=None, provider="kite"):
@@ -324,13 +356,16 @@ class RadarTerminal(App):
     #activity { height: auto; color: #f2d69c; padding: 0 1; }
     #paper-trades, #entry-comparison { height: 2fr; }
     #paper-history { height: 1fr; }
+    #paper-books TabPane { padding: 0; }
     Input, Select { height: 3; }
     """
     BINDINGS = (
         ("1", "pane('prices')", "Prices"),
         ("2", "pane('calls-pane')", "Calls"),
+        Binding("m", "monthly_signals", "Monthly signals", show=False),
         ("3", "pane('reports-pane')", "Reports"),
         ("4", "pane('paper-pane')", "Paper"),
+        Binding("l", "swing", "Legacy swing", show=False),
         ("v", "compare_entries", "Entry rules"),
         ("slash", "search", "Find"),
         ("r", "reload", "Refresh"),
@@ -352,6 +387,7 @@ class RadarTerminal(App):
         self.run_name = "observations"
         self.run_options = []
         self.loading_local = self.loading_quotes = False
+        self.paper_loaded = asyncio.Event()
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -372,6 +408,10 @@ class RadarTerminal(App):
                 )
                 yield DataTable(id="prices-table", cursor_type="row", zebra_stripes=True)
             with TabPane("Calls", id="calls-pane"):
+                yield Button("A126 monthly signals (M)", id="monthly-signals", compact=True)
+                yield Static(
+                    a126_signals.status(None), id="monthly-status", classes="kicker", markup=False
+                )
                 yield Select(
                     [("Observations", "observations")],
                     value="observations",
@@ -388,23 +428,28 @@ class RadarTerminal(App):
                     classes="note",
                 )
                 yield DataTable(id="reports-table", cursor_type="row", zebra_stripes=True)
-            with TabPane("Paper Trading", id="paper-pane"):
-                yield Static(
-                    "A126 monthly momentum", id="a126-heading", classes="kicker", markup=False
-                )
-                yield Static(
-                    "Reading paper ledger…", id="a126-summary", classes="note", markup=False
-                )
-                yield Static("Legacy swing journal", classes="kicker")
-                yield Static(
-                    "Loading swing account…", id="paper-balance", classes="note", markup=False
-                )
-                yield Static("", id="paper-estimate", classes="note", markup=False)
-                yield Static("", id="paper-status", classes="note", markup=False)
-                yield DataTable(id="paper-trades", cursor_type="row", zebra_stripes=True)
-                yield DataTable(id="entry-comparison", cursor_type="row", zebra_stripes=True)
-                yield Static("Swing account history", classes="kicker")
-                yield DataTable(id="paper-history", cursor_type="row", zebra_stripes=True)
+            with TabPane("Paper Trading", id="paper-pane"), TabbedContent(id="paper-books"):
+                with TabPane("A126 holdings", id="a126-book"):
+                    yield Static(
+                        "A126 monthly momentum", id="a126-heading", classes="kicker", markup=False
+                    )
+                    yield Static(
+                        "Reading paper ledger…", id="a126-summary", classes="note", markup=False
+                    )
+                    yield Static("", id="a126-estimate", classes="kicker", markup=False)
+                    yield Static("", id="a126-status", classes="note", markup=False)
+                    yield DataTable(id="a126-holdings", cursor_type="row", zebra_stripes=True)
+                with TabPane("Legacy swing (L)", id="swing-book"):
+                    yield Static("Legacy swing journal", classes="kicker")
+                    yield Static(
+                        "Loading swing account…", id="paper-balance", classes="note", markup=False
+                    )
+                    yield Static("", id="paper-estimate", classes="note", markup=False)
+                    yield Static("", id="paper-status", classes="note", markup=False)
+                    yield DataTable(id="paper-trades", cursor_type="row", zebra_stripes=True)
+                    yield DataTable(id="entry-comparison", cursor_type="row", zebra_stripes=True)
+                    yield Static("Swing account history", classes="kicker")
+                    yield DataTable(id="paper-history", cursor_type="row", zebra_stripes=True)
         yield Static("", id="activity", markup=False)
         yield Footer()
 
@@ -426,6 +471,9 @@ class RadarTerminal(App):
         )
         self.query_one("#reports-table", DataTable).add_columns(
             "From", "Through", "Closed", "Holdout R", "Profit factor", "Net ₹", "Rules version"
+        )
+        self.query_one("#a126-holdings", DataTable).add_columns(
+            "Symbol", "Qty", "Last buy ₹", "Avg cost ₹", "LTP ₹", "Unrealized ₹", "Price source"
         )
         self.query_one("#paper-trades", DataTable).add_columns(
             "Call",
@@ -481,23 +529,29 @@ class RadarTerminal(App):
 
     def action_pane(self, pane):
         self.query_one("#tabs", TabbedContent).active = pane
+        if pane == "paper-pane":
+            self.query_one("#paper-books", TabbedContent).active = "a126-book"
         self.query_one(
             {
                 "prices": "#prices-table",
                 "calls-pane": "#calls-table",
                 "reports-pane": "#reports-table",
-                "paper-pane": "#entry-comparison"
-                if self.query_one("#entry-comparison").display
-                else "#paper-trades",
+                "paper-pane": "#a126-holdings",
             }[pane],
             DataTable,
         ).focus()
+
+    def action_swing(self):
+        self.query_one("#tabs", TabbedContent).active = "paper-pane"
+        self.query_one("#paper-books", TabbedContent).active = "swing-book"
+        comparison = self.query_one("#entry-comparison", DataTable)
+        (comparison if comparison.display else self.query_one("#paper-trades", DataTable)).focus()
 
     def action_compare_entries(self):
         comparison = self.query_one("#entry-comparison", DataTable)
         comparison.display = not comparison.display
         self.query_one("#paper-trades").display = not comparison.display
-        self.action_pane("paper-pane")
+        self.action_swing()
 
     def action_search(self):
         self.action_pane("prices")
@@ -518,6 +572,7 @@ class RadarTerminal(App):
         table.focus()
 
     def action_reload(self):
+        self.paper_loaded.clear()
         self.poll_local()
         self.poll_quotes()
 
@@ -529,6 +584,8 @@ class RadarTerminal(App):
     @work(group="quotes")
     async def fetch_quotes(self):
         try:
+            # Include both books' held ISINs in the first request and on manual refresh.
+            await self.paper_loaded.wait()
             payload = await asyncio.to_thread(self.data.quotes)
             self.quote_data = {"provider": self.data.quote_provider, **payload}
         except (OSError, ValueError, sqlite3.Error) as exc:
@@ -537,6 +594,7 @@ class RadarTerminal(App):
             self.loading_quotes = False
         self.render_prices()
         if self.paper_data is not None:
+            self.render_a126_estimate()
             self.render_paper_estimate()
 
     def poll_local(self):
@@ -553,7 +611,7 @@ class RadarTerminal(App):
             self.overview_data = overview
             scan = overview["scan"]
             if scan:
-                self.sub_title = f"{scan['day']}   ·   {scan['count']} setups   ·   simulated calls"
+                self.sub_title = f"Legacy swing scan {scan['day']} · {scan['count']} calls"
             runs = list(dict.fromkeys(["observations", *overview["runs"]]))
             if runs != self.run_options:
                 select = self.query_one("#run-select", Select)
@@ -568,9 +626,24 @@ class RadarTerminal(App):
                     f"{run}  ·  Portfolio  {stats['closed']} closed   {num(stats['expectancy_r'])} R   "
                     f"PF {num(stats['profit_factor'])}   Net ₹{num(stats['net_inr'])}"
                 )
-                self.query_one("#call-count", Static).update(
-                    f"{len(result['calls'])} calls   ·   {stats['active']} open portfolio calls   ·   Net ₹{num(stats['net_inr'])}   ·   Enter for detail"
-                )
+                if run == "observations":
+                    legacy = "Legacy swing · Retired strategies"
+                    if scan:
+                        legacy += f" · Last scan {scan['day']}"
+                        funnel = (scan.get("regime") or {}).get("detector_funnel")
+                        if funnel:
+                            detected = sum(step["detected"] for step in funnel.values())
+                            legacy += f" · {detected} patterns detected"
+                        legacy += f" · {scan['count']} calls issued"
+                    else:
+                        legacy += " · No saved scan"
+                    count = legacy + f"\n{len(result['calls'])} journal entries · Enter for detail"
+                else:
+                    count = (
+                        f"{len(result['calls'])} calls · {stats['active']} open"
+                        f" · Net ₹{num(stats['net_inr'])} · Enter for detail"
+                    )
+                self.query_one("#call-count", Static).update(count)
                 self.rows(
                     "calls-table",
                     [
@@ -615,14 +688,25 @@ class RadarTerminal(App):
                     for r in overview["reports"]
                 ],
             )
-            self.render_paper(await asyncio.to_thread(self.data.paper_account))
+            account = await asyncio.to_thread(self.data.paper_account)
+            self.query_one("#monthly-status", Static).update(
+                a126_signals.status(account.get("a126"))
+            )
+            self.render_paper(account)
             self.render_prices()
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.notify(str(exc), severity="warning")
         finally:
             self.loading_local = False
+            self.paper_loaded.set()
             if run != self.run_name:
                 self.poll_local()
+
+    @on(Button.Pressed, "#monthly-signals")
+    def action_monthly_signals(self):
+        if self.query_one("#tabs", TabbedContent).active == "calls-pane":
+            book = (self.paper_data or {}).get("a126")
+            self.push_screen(Detail("A126 monthly signals", a126_signals.detail(book)))
 
     def render_paper(self, account):
         self.paper_data = account
@@ -642,6 +726,7 @@ class RadarTerminal(App):
             detail = forward.get("message") or "Paper ledger unavailable."
         self.query_one("#a126-heading", Static).update(title)
         self.query_one("#a126-summary", Static).update(detail)
+        self.render_a126_estimate()
         history, trades = account["history"], account["trades"]
         balance = self.query_one("#paper-balance", Static)
         if history:
@@ -697,6 +782,75 @@ class RadarTerminal(App):
                 for h in history
             ],
         )
+
+    def render_a126_estimate(self):
+        book = self.paper_data.get("a126") or {}
+        holdings = book.get("holdings")
+        view = a126_live_view(book, self.quote_data)
+        provider = self.quote_data["provider"]
+        rows = []
+        locked = []
+        for position in holdings or []:
+            if position["locked_qty"]:
+                locked.append(
+                    f"{position['symbol'] or position['isin']} × {position['locked_qty']}"
+                )
+            if position["qty"] <= 0:
+                continue
+            mark = view["positions"][position["isin"]]
+            ltp = mark["price"] if mark["source"] in EXCHANGE_MARKS else None
+            rows.append(
+                (
+                    position["isin"],
+                    [
+                        position["symbol"],
+                        str(position["qty"]),
+                        num(position["buy_price"]),
+                        num(position["avg_cost"]),
+                        num(ltp),
+                        num(mark["pnl"]),
+                        paper_price_source(mark, provider),
+                    ],
+                )
+            )
+        self.rows("a126-holdings", rows)
+        held, quoted = view["held_count"], view["quoted_count"]
+        estimate = self.query_one("#a126-estimate", Static)
+        estimate.display = bool(held)
+        if quoted:
+            live, delayed = view["live_count"], view["delayed_count"]
+            counts = (
+                (live, "live"),
+                (delayed, "delayed"),
+                (quoted - live - delayed, "last quote"),
+                (held - quoted, "official mark"),
+            )
+            coverage = " · ".join(f"{n} {label}" for n, label in counts if n)
+            feed = QUOTE_FEEDS[provider]
+            if self.quote_data.get("error"):
+                feed += " unavailable"
+            estimate.update(
+                f"Indicative equity ₹{num(view['equity'])} · Total P&L ₹{num(view['total_pnl'])}"
+                f"\n{feed} · {coverage} · {self.data.interval}s poll"
+            )
+        elif held:
+            estimate.update("No usable exchange quote · Unrealized P&L uses official marks.")
+
+        status = self.query_one("#a126-status", Static)
+        if rows:
+            message = "Filled holdings · Enter for fills and valuation"
+        elif book.get("status") == "available":
+            message = (
+                "No filled positions." if holdings is not None else "Holding details unavailable."
+            )
+            if book.get("pending_orders"):
+                message += " Orders await execution."
+        else:
+            message = ""
+        if locked:
+            message += "\nShares awaiting delivery · " + ", ".join(locked)
+        status.update(message)
+        status.display = bool(message)
 
     def render_paper_estimate(self):
         view = paper_live_view(self.paper_data, self.quote_data)
@@ -916,6 +1070,18 @@ class RadarTerminal(App):
                 self.push_screen(
                     Detail(f"Call {key}", call_text(self.data.call(call_id)), feedback=True),
                     feedback,
+                )
+            elif event.data_table.id == "a126-holdings":
+                book = self.paper_data["a126"]
+                holding = next((h for h in book.get("holdings") or [] if h["isin"] == key), None)
+                if not holding:
+                    return
+                mark = a126_live_view(book, self.quote_data)["positions"][key]
+                self.push_screen(
+                    Detail(
+                        f"A126 holding · {holding['symbol']}",
+                        a126_holding_text(holding, mark, book["day"], self.quote_data["provider"]),
+                    )
                 )
             elif event.data_table.id == "paper-trades":
                 trade = self.data.paper_trade(int(key))
